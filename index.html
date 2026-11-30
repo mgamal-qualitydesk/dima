@@ -124,6 +124,7 @@ function kpis(c){return`<div class="grid">
 <div class="k"><small>المصاريف + الشحن</small><b>${N(c.ex+c.ship-c.shipc)}</b></div>
 <div class="k"><small>صافي الربح ${giftOn()?'(الهدايا تكلفة)':'(بدون تكلفة الهدايا)'}</small><b class="${c.profit>=0?'good':'bad'}">${N(c.profit)}</b></div></div>
 <p class="mut">الربح بالطريقتين: الهدايا محسوبة تكلفة <b>${N(c.profitWith)}</b> | بدون الهدايا <b>${N(c.profitWithout)}</b> (تكلفة الهدايا ${N(c.gcost)})</p>
+<p class="mut"><b>ربح محصّل فعلا</b> (بعد خصم المتبقي عند العملاء ${N(c.due)}): <b class="${c.profit-c.due>=0?'good':'bad'}">${N(c.profit-c.due)}</b></p>
 ${c.missing.length?`<div class="warn">أصناف بدون تكلفة في الإعدادات: ${esc(c.missing.join('، '))}</div>`:''}`}
 function vHome(){
   const [a,b]=periodDates('month');
