@@ -66,6 +66,7 @@ async function loadAll(){
   const [p,o,i,pa,e,m,ma,se]=await Promise.all(['products?order=name,size&limit=1000','orders?order=date.desc,id.desc&limit=5000','order_items?order=id&limit=10000','payments?order=date&limit=10000','expenses?order=date.desc&limit=5000','stock_moves?order=date&limit=10000','materials?order=name&limit=1000','settings'].map(x=>api(x)));
   D={products:p,orders:o,items:i,payments:pa,expenses:e,moves:m,materials:ma,settings:Object.fromEntries(se.map(x=>[x.key,x.value]))}}
 /* ---------- calc ---------- */
+const giftOf=(n,s)=>{let g=D.settings.gift_costs;if(typeof g=='string'){try{g=JSON.parse(g)}catch(e){g=null}}const v=g&&g[n+'|'+s];return v==null?costOf(n,s):+v};
 const costOf=(n,s)=>{const p=D.products.find(x=>x.name==n&&x.size==s);return p?+p.cost:null};
 const giftOn=()=>D.settings.gift_cost!=='off';
 function calc(orders,exps){
@@ -75,7 +76,7 @@ function calc(orders,exps){
   const oMap=Object.fromEntries(orders.map(o=>[o.id,o]));
   for(const i of its){
     const c=costOf(i.product,i.size);if(c==null)missing.add(i.product+' '+szl(i.size));
-    const cc=(c||0)*i.qty;rev+=+i.amount;units+=+i.qty;
+    const cc=((i.is_gift?giftOf(i.product,i.size):c)||0)*i.qty;rev+=+i.amount;units+=+i.qty;
     if(i.is_gift)gcost+=cc;else cogs+=cc;
     const k=i.product+' '+szl(i.size);byP[k]=byP[k]||{q:0,rev:0,cost:0};byP[k].q+=+i.qty;byP[k].rev+=+i.amount;byP[k].cost+=cc;
     const o=oMap[i.order_id];const cu=o.customer;byC[cu]=byC[cu]||{q:0,rev:0,n:new Set,cost:0};byC[cu].q+=+i.qty;byC[cu].rev+=+i.amount;byC[cu].n.add(o.id);byC[cu].cost+=cc;
@@ -110,9 +111,9 @@ async function run(fn){if(BUSY)return;BUSY=true;try{await fn()}catch(e){toast('�
 function render(){
   const app=$('#app');
   if(!S){app.innerHTML=`<div id="login" class="card"><h2>سيستم ديمة</h2><label>الإيميل</label><input id="em" type="email" autocomplete="username"><label>الباسورد</label><input id="pw" type="password" autocomplete="current-password"><p><button class="b" onclick="doLogin()">دخول</button></p></div>`;return}
-  const tabs=[['home','الرئيسية'],['new','أوردر جديد'],['orders','الأوردرات'],['cust','العملاء'],['stock','المخزون'],['exp','المصاريف'],['rep','التقرير'],['set','الإعدادات']];
+  const tabs=[['home','الرئيسية'],['new','أوردر جديد'],['orders','الأوردرات'],['cust','العملاء'],['stock','المخزون'],['exp','المصاريف'],['gifts','الهدايا'],['rep','التقرير'],['set','الإعدادات']];
   app.innerHTML=`<header><b>سيستم ديمة 🍯</b><button class="b s t" onclick="logout()">خروج</button></header><nav>${tabs.map(t=>`<button class="${TAB==t[0]?'on':''}" onclick="go('${t[0]}')">${t[1]}</button>`).join('')}</nav><main id="v"></main>`;
-  ({home:vHome,new:vNew,orders:vOrders,cust:vCust,stock:vStock,exp:vExp,rep:vRep,set:vSet})[TAB]()}
+  ({home:vHome,new:vNew,orders:vOrders,cust:vCust,stock:vStock,exp:vExp,gifts:vGifts,rep:vRep,set:vSet})[TAB]()}
 function go(t){TAB=t;if(t!='new')EDIT=null;render();window.scrollTo(0,0)}
 async function doLogin(){await run(async()=>{await login($('#em').value.trim(),$('#pw').value);await loadAll();render()})}
 function logout(){localStorage.removeItem('dima_s');S=null;render()}
@@ -216,6 +217,9 @@ async function matLow(id){const v=prompt('نبهني لما الكمية توص�
 async function matNew(){const n=prompt('اسم البند');if(!n)return;const q=prompt('الكمية الحالية','0');await run(async()=>{await api('materials','POST',{name:n,qty:+q||0,low_at:0});await loadAll();vStock()})}
 /* ----- expenses ----- */
 const CATS=['إعلانات','شحن','تغليف','عسل / خامات','عينات وهدايا','مسابقات','مصاريف تانية'];
+function giftRows(){return D.items.filter(i=>i.is_gift).map(i=>{const o=D.orders.find(x=>x.id==i.order_id)||{};const u=giftOf(i.product,i.size)||0;return{d:o.date||'',c:o.customer||'',p:i.product,s:i.size,q:+i.qty,u,t:u*i.qty}}).sort((a,b)=>b.d.localeCompare(a.d))}
+function vGifts(){const r=giftRows();const tot=r.reduce((a,x)=>a+x.t,0);
+  $('#v').innerHTML=`<div class="card"><h4>الهدايا والعينات (بتكلفة الشراء فقط)</h4><table><tr><th>التاريخ</th><th>المستلم</th><th>الصنف</th><th>الكمية</th><th>تكلفة الوحدة</th><th>الإجمالي</th></tr>${r.map(x=>`<tr><td>${x.d}</td><td>${esc(x.c)}</td><td>${esc(x.p)} ${szl(x.s)}</td><td>${x.q}</td><td>${N(x.u)}</td><td>${N(x.t)}</td></tr>`).join('')}<tr><th colspan="5">الإجمالي</th><th>${N(tot)}</th></tr></table><p class="mut">تكلفة الشراء = العسل + العبوة + الاستيكر (من شيتك)، بدون المصاريف غير المباشرة وبدون أي ربح. الأوردر بتاعها بيتعلم "هدية" عند التسجيل.</p></div>`}
 function vExp(){
   $('#v').innerHTML=`<div class="card noprint"><h4>مصروف جديد</h4><div class="row"><div><label>التاريخ</label><input id="e_d" type="date" value="${today()}"></div><div><label>النوع</label>${sel('e_c',CATS,CATS[0])}</div><div><label>المبلغ</label><input id="e_a" type="number"></div><div><label>ملاحظة</label><input id="e_n"></div></div><p><button class="b" onclick="addExp()">حفظ</button></p>
   <p class="mut">الإعلانات والشحن والمصاريف هنا بتتخصم من الربح. تكلفة العسل والعبوات والاستيكر محسوبة تلقائي مع كل بيعة من جدول التكلفة، فمتسجلهاش هنا عشان متتخصمش مرتين.</p></div>
