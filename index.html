@@ -66,6 +66,14 @@ async function loadAll(){
   const [p,o,i,pa,e,m,ma,se]=await Promise.all(['products?order=name,size&limit=1000','orders?order=date.desc,id.desc&limit=5000','order_items?order=id&limit=10000','payments?order=date&limit=10000','expenses?order=date.desc&limit=5000','stock_moves?order=date&limit=10000','materials?order=name&limit=1000','settings'].map(x=>api(x)));
   D={products:p,orders:o,items:i,payments:pa,expenses:e,moves:m,materials:ma,settings:Object.fromEntries(se.map(x=>[x.key,x.value]))}}
 /* ---------- calc ---------- */
+const HK={250:.25,350:.35,500:.55,650:.65,1000:1,1500:1.5},HKN={250:.165,350:.23,500:.33,650:.43};
+const BATCH={cl:{n:40,p1:130,p2:135},ci:{n:40,p1:140,p2:150}};
+function honeyKg(n,s){if(n=='غذاء ملكات')return 0;return(n=='عسل بالمكسرات'?HKN[s]:HK[s])||0}
+function batchAdj(i){if(!D._bm){D._bm={};const used={cl:0,ci:0};
+  const its=[...D.items].sort((a,b)=>{const oa=D.orders.find(x=>x.id==a.order_id)||{},ob=D.orders.find(x=>x.id==b.order_id)||{};return(oa.date||'').localeCompare(ob.date||'')||a.order_id-b.order_id||a.id-b.id});
+  for(const it of its){const k=honeyKg(it.product,it.size)*it.qty;if(!k)continue;const t=it.product=='عسل موالح'?'ci':'cl';const B=BATCH[t];const base=t=='ci'?150:135;
+    const k1=Math.max(0,Math.min(k,B.n-used[t]));const cost=k1*B.p1+(k-k1)*B.p2;used[t]+=k;D._bm[it.id]=(cost/k-base)*honeyKg(it.product,it.size)}}
+  return D._bm[i.id]||0}
 const giftOf=(n,s)=>{let g=D.settings.gift_costs;if(typeof g=='string'){try{g=JSON.parse(g)}catch(e){g=null}}const v=g&&g[n+'|'+s];return v==null?costOf(n,s):+v};
 const costOf=(n,s)=>{const p=D.products.find(x=>x.name==n&&x.size==s);return p?+p.cost:null};
 const giftOn=()=>D.settings.gift_cost!=='off';
@@ -76,7 +84,7 @@ function calc(orders,exps){
   const oMap=Object.fromEntries(orders.map(o=>[o.id,o]));
   for(const i of its){
     const c=costOf(i.product,i.size);if(c==null)missing.add(i.product+' '+szl(i.size));
-    const cc=((i.is_gift?giftOf(i.product,i.size):c)||0)*i.qty;rev+=+i.amount;units+=+i.qty;
+    const cc=(((i.is_gift?giftOf(i.product,i.size):c)||0)+batchAdj(i))*i.qty;rev+=+i.amount;units+=+i.qty;
     if(i.is_gift)gcost+=cc;else cogs+=cc;
     const k=i.product+' '+szl(i.size);byP[k]=byP[k]||{q:0,rev:0,cost:0};byP[k].q+=+i.qty;byP[k].rev+=+i.amount;byP[k].cost+=cc;
     const o=oMap[i.order_id];const cu=o.customer;byC[cu]=byC[cu]||{q:0,rev:0,n:new Set,cost:0};byC[cu].q+=+i.qty;byC[cu].rev+=+i.amount;byC[cu].n.add(o.id);byC[cu].cost+=cc;
@@ -217,7 +225,7 @@ async function matLow(id){const v=prompt('نبهني لما الكمية توص�
 async function matNew(){const n=prompt('اسم البند');if(!n)return;const q=prompt('الكمية الحالية','0');await run(async()=>{await api('materials','POST',{name:n,qty:+q||0,low_at:0});await loadAll();vStock()})}
 /* ----- expenses ----- */
 const CATS=['إعلانات','شحن','تغليف','عسل / خامات','عينات وهدايا','مسابقات','مصاريف تانية'];
-function giftRows(){return D.items.filter(i=>i.is_gift).map(i=>{const o=D.orders.find(x=>x.id==i.order_id)||{};const u=giftOf(i.product,i.size)||0;return{d:o.date||'',c:o.customer||'',p:i.product,s:i.size,q:+i.qty,u,t:u*i.qty}}).sort((a,b)=>b.d.localeCompare(a.d))}
+function giftRows(){return D.items.filter(i=>i.is_gift).map(i=>{const o=D.orders.find(x=>x.id==i.order_id)||{};const u=(giftOf(i.product,i.size)||0)+batchAdj(i);return{d:o.date||'',c:o.customer||'',p:i.product,s:i.size,q:+i.qty,u,t:u*i.qty}}).sort((a,b)=>b.d.localeCompare(a.d))}
 function vGifts(){const r=giftRows();const tot=r.reduce((a,x)=>a+x.t,0);
   $('#v').innerHTML=`<div class="card"><h4>الهدايا والعينات (بتكلفة الشراء فقط)</h4><table><tr><th>التاريخ</th><th>المستلم</th><th>الصنف</th><th>الكمية</th><th>تكلفة الوحدة</th><th>الإجمالي</th></tr>${r.map(x=>`<tr><td>${x.d}</td><td>${esc(x.c)}</td><td>${esc(x.p)} ${szl(x.s)}</td><td>${x.q}</td><td>${N(x.u)}</td><td>${N(x.t)}</td></tr>`).join('')}<tr><th colspan="5">الإجمالي</th><th>${N(tot)}</th></tr></table><p class="mut">تكلفة الشراء = العسل + العبوة + الاستيكر (من شيتك)، بدون المصاريف غير المباشرة وبدون أي ربح. الأوردر بتاعها بيتعلم "هدية" عند التسجيل.</p></div>`}
 function vExp(){
