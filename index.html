@@ -93,7 +93,7 @@ function stockRows(){
   return[...keys].map(k=>{const [p,s]=k.split('|');const mv=D.moves.filter(m=>m.product==p&&m.size==s);
     const od=mv.filter(m=>m.type=='opening').map(m=>m.date).sort().pop()||'0000-00-00';
     const base=mv.filter(m=>m.date>=od).reduce((a,m)=>a+ +m.qty,0);
-    const sold=D.items.filter(i=>i.product==p&&i.size==s).reduce((a,i)=>{const o=D.orders.find(x=>x.id==i.order_id);return a+(o&&o.track_stock&&o.date>od?+i.qty:0)},0);
+    const sold=D.items.filter(i=>i.product==p&&i.size==s).reduce((a,i)=>{const o=D.orders.find(x=>x.id==i.order_id);return a+(o&&o.track_stock&&o.date>=od?+i.qty:0)},0);
     return{p,s:+s,on:base-sold,od:od=='0000-00-00'?'':od}}).sort((a,b)=>a.p.localeCompare(b.p)||a.s-b.s)}
 /* ---------- helpers ---------- */
 const inRange=(d,a,b)=>(!a||d>=a)&&(!b||d<=b);
